@@ -146,8 +146,9 @@ svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 <ul><li><button class="row" data-a="jour"><span id="jtxt"></span><span class="lien">Changer</span></button></li></ul>
 <h2 style="margin-top:30px">Objectif d'économie</h2>
 <ul><li><button class="row" data-a="eco"><span id="etxt"></span><span class="lien">Changer</span></button></li></ul>
-<h2 style="margin-top:30px">Réserve</h2>
-<ul><li><button class="row" data-a="rsv"><span id="rtxt"></span><span class="lien">Changer</span></button></li></ul>
+<div class="row" style="margin-top:30px"><h2>Réserves</h2><button class="lien" data-a="rsv">Ajouter</button></div>
+<div class="soft">De l'argent à ne pas toucher : impôts, vacances, imprévus.</div>
+<ul id="rsvu"></ul>
 <div class="row" style="margin-top:30px"><h2>Tes bulles</h2><button class="go" data-a="cat">Ajouter</button></div>
 <div class="soft" style="margin-top:6px">Le bouton affiche ou cache une bulle. Touche son nom pour changer le titre ou le logo.</div>
 <ul id="lbulles"></ul>
@@ -307,7 +308,7 @@ function verifier(x){
     if(t==='depenses'){if(!n(v.montant)||!/^\d{4}-\d\d-\d\d$/.test(v.date))return null}
     else if(t==='mois'){if(!/^\d{4}-\d\d-\d\d$/.test(i)||!n(v.salaire)||!(v.report==null||n(v.report))||!Array.isArray(v.fixes)||!v.fixes.every(f=>o(f)&&n(f.montant)&&(f.reel==null||n(f.reel))))return null}
     else if(k==='reglages/jour'){if(!(v.jour>=1&&v.jour<=31))return null}
-    else if(k==='reglages/eco'){if(!o(v.mois)||!(v.res===undefined||o(v.res))||!Object.entries(v.mois).concat(Object.entries(v.res||{})).every(([a,b])=>/^\d{4}-\d\d$/.test(a)&&n(b)&&b>=0))return null}
+    else if(k==='reglages/eco'){if(!o(v.mois)||!(v.res===undefined||o(v.res))||!(v.liste===undefined||Array.isArray(v.liste)&&v.liste.every(x=>o(x)&&n(x.montant)&&x.montant>=0&&/^[\w-]+$/.test(x.id)))||!Object.entries(v.mois).concat(Object.entries(v.res||{})).every(([a,b])=>/^\d{4}-\d\d$/.test(a)&&n(b)&&b>=0))return null}
     else if(t==='reglages'){if(!Array.isArray(v.liste)||!v.liste.every(o))return null}
     else return null;
   }
@@ -323,7 +324,7 @@ function appliquer(x){
   S.sheet=null;montre();S.tab='jour';$('main').scrollTop=0;dessine();
   dire('Budget importé : '+Object.keys(x.docs).filter(k=>k.startsWith('depenses/')).length+' dépenses',Object.keys(av).length?()=>garder(av):null);
 }
-let db=null,dep=[],docs={},cats=null,pret={dep:false,mois:false,reg:false,jour:false,eco:false},ecos={},econom='',rsvs={},err='';
+let db=null,dep=[],docs={},cats=null,pret={dep:false,mois:false,reg:false,jour:false,eco:false},ecos={},econom='',rsvs={},rsvl=[],err='';
 let S={tab:'jour',vue:null,ouvert:null,sheet:null,nb:5,bil:'mois',an:null,jour:null},memo={},tt;
 const toutes=()=>cats?[...cats,...CATS.filter(c=>!cats.some(x=>x.id===c.id))]:CATS;
 const lesCats=()=>toutes().filter(c=>!c.off),cat=id=>toutes().find(c=>c.id===id)||{id:'autre',nom:'Autre'};
@@ -338,7 +339,7 @@ const val=f=>f.reel??f.montant;
 const ecoDe=mm=>{const c=Object.keys(ecos).filter(x=>x<=mm).sort().pop();return c?ecos[c]:0};
 // Réserve : montant à ne pas toucher, sorti du budget une seule fois mais toujours présent sur le compte
 const rsvDe=mm=>{const c=Object.keys(rsvs).filter(x=>x<=mm).sort().pop();return c?rsvs[c]:0};
-const poserObj=ch=>db.doc('reglages/eco').set({nom:econom,mois:ecos,res:rsvs,...ch});
+const poserObj=ch=>db.doc('reglages/eco').set({nom:econom,mois:ecos,res:rsvs,liste:rsvl,...ch});
 function mois(k){
   if(memo[k])return memo[k];
   const prem=Object.keys(docs).sort()[0],km=k.slice(0,7),m=docs[km];
@@ -386,7 +387,7 @@ function dessine(){
   document.querySelectorAll('#nav button').forEach(b=>b.dataset.t===S.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   $('bulles').innerHTML=lesCats().map(c=>`<button data-a="bulle" data-id="${esc(c.id)}"><span>${pict(c)}</span>${esc(c.nom)}</button>`).join('');
   {const c=cycle(auj()),v=ecoDe(c.slice(0,7)),k2=moisPlus(c,1),v2=ecoDe(k2.slice(0,7));$('etxt').textContent=(econom&&(v||v2)?econom+' : ':'')+(v?fr(v)+' francs par mois'+(v2!==v?', puis '+fr(v2)+' dès le '+jour(k2):''):v2?fr(v2)+' francs par mois dès le '+jour(k2):'Aucun objectif')}
-  {const v=rsvDe(cycle(auj()).slice(0,7));$('rtxt').textContent=v?fr(v)+' francs à ne pas toucher':'Aucune réserve'}
+  {const l=lesRsv();$('rsvu').innerHTML=l.map(x=>`<li><button class="row" data-a="rsv" data-id="${esc(x.id)}"><span>${esc(x.nom||'Réserve')}</span><span class="n">${fr(x.montant)}</span></button></li>`).join('')+(l.length>1?`<li class="row"><span class="soft">Total</span><span class="n">${fr(l.reduce((t,x)=>t+x.montant,0))}</span></li>`:'')}
   $('jtxt').textContent=debut===31?'Ton mois commence le dernier jour du mois':'Ton mois commence le '+debut;
   $('lbulles').innerHTML=toutes().map(c=>`<li class="bl${c.off?' off':''}"><button data-a="cat" data-id="${esc(c.id)}"><i>${pict(c)}</i>${esc(c.nom)}</button><input type="checkbox" role="switch" data-voir="${esc(c.id)}" ${c.off?'':'checked'} aria-label="Afficher ${esc(c.nom)}"></li>`).join('');
   if(!(pret.dep&&pret.mois&&pret.jour&&pret.eco)){if(err){$('gros').textContent='–';$('cap').textContent=err}return}
@@ -414,7 +415,7 @@ function dessine(){
   {const e=$('repj'),lg=$('jours').clientWidth||358,q=(10+(z0+1)/m.n*(lg-36))/lg*100;e.textContent=autre?'Le '+dt(js.k).getDate():"Aujourd'hui, le "+dt(a).getDate();if(q<50){e.style.left=Math.max(0,q-3)+'%';e.style.right=''}else{e.style.right=Math.max(0,97-q)+'%';e.style.left=''}}
   $('ax0').textContent=jour(m.k);$('ax1').textContent=jour(m.fin);
   const moy=m.tb/(i+1);let t='';
-  $('rv').hidden=!m.rsv;$('rv').textContent='Réserve : '+fr(m.rsv)+' francs, à ne pas toucher.';
+  $('rv').hidden=!m.rsv;{const l=lesRsv(),q=l.map(x=>x.nom).filter(Boolean).join(', ');$('rv').textContent=(l.length>1?'Réserves':'Réserve')+(q?' ('+q+')':'')+' : '+fr(m.rsv)+' francs, à ne pas toucher.'}
   const cote=r2(m.vire?0:m.res0+m.eco);$('mc').hidden=!cote;$('mc').textContent='Mis de côté'+(econom?' ('+econom+')':'')+' : '+fr(cote)+' francs, en plus du reste du mois.';
   if(m.reste<0&&m.eco&&-m.reste<=m.eco)t='Tu as déjà pris '+fr(-m.reste)+' francs sur ton objectif d\'économie.';
   else if(m.reste<0)t=m.rsv?'Il manque '+fr(-m.reste)+' francs : tu prends sur ta réserve.':'Ton mois est dans le rouge de '+fr(-m.reste)+' francs.';
@@ -503,10 +504,12 @@ function apercu(){
   $('ecop').textContent=n<0?'C\'est trop pour ce mois-ci : il te reste '+fr(Math.max(0,m.reste+m.eco))+' francs.':'Ton plafond d\'aujourd\'hui : '+fr(n)+' francs'+(e!==m.eco?', au lieu de '+fr(c):'')+'.';
 }
 const poserEco=(e,apres,nom)=>{const c=cycle(auj()),mm=(apres?moisPlus(c,1):c).slice(0,7);return ecrire(()=>poserObj({nom,mois:{...Object.fromEntries(Object.entries(ecos).filter(([x])=>x<mm)),[mm]:e}}))};
-const poserRsv=v=>{const mm=cycle(auj()).slice(0,7);return ecrire(()=>poserObj({res:{...Object.fromEntries(Object.entries(rsvs).filter(([x])=>x<mm)),[mm]:v}}))};
+// Les réserves nommées ; le total par mois (rsvs) sert aux calculs
+const lesRsv=()=>{const v=rsvDe(cycle(auj()).slice(0,7));return rsvl.length?rsvl:v?[{id:'r0',nom:'',montant:v}]:[]};
+const poserRsv=l=>{const mm=cycle(auj()).slice(0,7),t=r2(l.reduce((t,x)=>t+x.montant,0));return ecrire(()=>poserObj({liste:l,res:{...Object.fromEntries(Object.entries(rsvs).filter(([x])=>x<mm)),[mm]:t}}))};
 function apercuRsv(){
-  const m=mois(cycle(auj())),i=ecart(m.k,auj()),c=parJour(m)[i].c,v=Math.max(0,num($('rsvm').value)),n=c-(v-m.rsv)/(m.n-i);
-  $('rsvp').textContent=n<0?'C\'est plus que ce qu\'il te reste ce mois-ci : '+fr(Math.max(0,m.reste+m.rsv))+' francs.':'Ton plafond d\'aujourd\'hui : '+fr(n)+' francs'+(v!==m.rsv?', au lieu de '+fr(c):'')+'.';
+  const m=mois(cycle(auj())),i=ecart(m.k,auj()),c=parJour(m)[i].c,x=lesRsv().find(x=>x.id===S.sheet.id)?.montant||0,v=Math.max(0,num($('rsvm').value)),n=c-(v-x)/(m.n-i);
+  $('rsvp').textContent=n<0?'C\'est plus que ce qu\'il te reste ce mois-ci : '+fr(Math.max(0,m.reste+x))+' francs.':'Ton plafond d\'aujourd\'hui : '+fr(n)+' francs'+(v!==x?', au lieu de '+fr(c):'')+'.';
 }
 const poserCats=l=>ecrire(()=>db.doc('reglages/bulles').set({liste:l}));
 
@@ -530,7 +533,7 @@ ${s.cat==='pour'?`<label class="row" style="justify-content:start;margin:0 0 12p
   if(s.type==='jour')h=tete('Jour du salaire')+choixJour+'<p class="soft">Ton budget repart à zéro ce jour-là chaque mois. Tes dépenses et ton compte estimé ne changent pas, seul le plafond par jour est recalculé.</p>'+pied();
   if(s.type==='eco'){const k2=moisPlus(m.k,1);h=tete('Objectif d\'économie')+`<label for="econ">Pour quoi ?</label><input id="econ" maxlength="24" autocomplete="off" placeholder="Par exemple : Vacances" value="${esc(econom)}">`+champ('ecom','À mettre de côté chaque mois',m.eco||'','Cette somme est retirée avant de calculer ton plafond par jour. Mets 0 pour arrêter.')+
     `<label for="ecod">À partir de</label><select id="ecod"><option value="0">ce mois-ci</option><option value="1">prochain salaire, le ${jour(k2)}</option></select><p id="ecop"></p>`+pied()}
-  if(s.type==='rsv')h=tete('Réserve')+champ('rsvm','Argent à ne pas toucher',m.rsv||'','L\'app le sort de ton budget et de ton plafond par jour. Il reste compté dans ton compte estimé. Mets 0 pour l\'enlever.')+'<p id="rsvp"></p>'+pied();
+  if(s.type==='rsv'){const x=lesRsv().find(x=>x.id===s.id);h=tete(x?'Réserve':'Nouvelle réserve')+`<label for="rsvn">Pour quoi ?</label><input id="rsvn" maxlength="24" autocomplete="off" placeholder="Par exemple : Impôts" value="${esc(x?.nom||'')}">`+champ('rsvm','Argent à ne pas toucher',x?.montant||'','L\'app le sort de ton budget et de ton plafond par jour. Il reste compté dans ton compte estimé.')+'<p id="rsvp"></p>'+pied(!!x)}
   if(s.type==='revenus')h=tete('Ce qui rentre')+(Object.keys(docs).length?'':choixJour)+champ('sal','Salaire reçu',m.salaire||'')+champ('rep','Reste du mois dernier',m.report,'Ce que tu avais encore sur le compte avant le salaire.'+(m.res0+m.rsv0?' Sans compter les '+fr(m.res0+m.rsv0)+' francs déjà mis de côté ou en réserve.':''))+pied();
   if(s.type==='fixe'){const f=m.fixes.find(x=>x.id===s.id),hist=s.id?Object.keys(docs).filter(k=>k<=m.k).sort().slice(-6).map(k=>(docs[k].fixes||[]).find(x=>x.id===s.id)?.reel).filter(x=>x!=null):[];
     h=tete(f?f.nom:'Nouveau frais')+`<label for="nom">Nom</label><input id="nom" autocomplete="off" value="${esc(f?.nom)}">`+champ('mon','Montant prévu',f?.montant??'')+champ('reel','Montant réel ce mois',f?.reel??'','À remplir seulement s\'il est différent. Ton plafond se recalcule.')+(hist.length>1?`<p>Moyenne réelle sur ${hist.length} mois : <b>${fr(hist.reduce((a,b)=>a+b,0)/hist.length)}</b></p>`:'')+`<label class="row" style="justify-content:start"><input type="checkbox" id="rec" ${f?.rec===false?'':'checked'} style="width:24px;height:24px;accent-color:var(--hot)">Revient tous les mois</label>`+pied(f)}
@@ -565,7 +568,9 @@ async function valider(){
     if(s.cat==='pour'){o.qui=$('qui').value.trim();if(!o.qui){$('qui').placeholder='Écris le prénom';$('qui').focus();return}o.du=$('du').checked;o.rendu=o.du?s.rendu||null:null}
     if(s.cat==='ent')o.entree=true;
     ok=await poser(o);if(ok){fermer();dire((o.entree?o.note||'Argent reçu':o.qui?'Pour '+o.qui:cat(o.cat).nom)+' : '+fr(mt)+(s.id?' corrigé':' noté'),s.id?null:()=>oter(o.id))}return}
-  if(s.type==='rsv'){const v=Math.max(0,num($('rsvm').value));ok=await poserRsv(v);if(ok)dire(v?'Réserve : '+fr(v)+' francs':'Réserve enlevée')}
+  if(s.type==='rsv'){const v=Math.max(0,num($('rsvm').value)),nom=$('rsvn').value.trim(),l=lesRsv();
+    if(!v){dire('Écris un montant.');return}
+    const x={id:s.id||uid(),nom,montant:v};ok=await poserRsv(s.id?l.map(y=>y.id===s.id?x:y):[...l,x]);if(ok)dire((nom||'Réserve')+' : '+fr(v)+' francs en réserve')}
   if(s.type==='eco'){const e=Math.max(0,num($('ecom').value));ok=await poserEco(e,$('ecod').value==='1',$('econ').value.trim());if(ok)dire(e?(econom?econom+' : ':'')+fr(e)+' francs mis de côté chaque mois':'Objectif arrêté')}
   if(s.type==='jour'){ok=await changerJour(+$('jr').value);if(ok)dire('Ton mois commence maintenant le '+(debut===31?'dernier jour du mois':debut))}
   if(s.type==='rest'){appliquer(s.x);return}
@@ -582,6 +587,7 @@ async function supprimer(){
   const s=S.sheet;let ok;
   if(s.type==='dep'){const d=[...dep,...ent].find(x=>x.id===s.id);ok=await oter(s.id);if(ok&&d){fermer();dire('Supprimé',()=>poser(d))}return}
   if(s.type==='fixe'){const av=mois(cycle(auj())).fixes;ok=await poserMois({fixes:av.filter(f=>f.id!==s.id)});if(ok)dire('Frais supprimé',()=>poserMois({fixes:av}))}
+  if(s.type==='rsv'){const av=lesRsv();ok=await poserRsv(av.filter(x=>x.id!==s.id));if(ok)dire('Réserve supprimée',()=>poserRsv(av))}
   if(s.type==='cat'){const av=toutes();ok=await poserCats(av.filter(c=>c.id!==s.id));if(ok)dire('Bulle supprimée',()=>poserCats(av))}
   if(ok)fermer();
 }
@@ -642,7 +648,7 @@ function demarre(){
   const suit=(ref,nom,f)=>ref.onSnapshot(s=>{f(s);pret[nom]=true;dessine()});
   suit(db.collection('depenses'),'dep',s=>classer(s.docs.map(x=>({...x.data(),id:x.id}))));
   suit(db.collection('mois'),'mois',s=>docs=Object.fromEntries(s.docs.map(x=>[x.id.slice(0,7),{...x.data(),_id:x.id}])));
-  suit(db.doc('reglages/eco'),'eco',s=>{const e=s.exists?s.data():{};ecos=e.mois||{};econom=typeof e.nom==='string'?e.nom:'';rsvs=e.res||{}});
+  suit(db.doc('reglages/eco'),'eco',s=>{const e=s.exists?s.data():{};ecos=e.mois||{};econom=typeof e.nom==='string'?e.nom:'';rsvs=e.res||{};rsvl=Array.isArray(e.liste)?e.liste:[]});
   suit(db.doc('reglages/jour'),'jour',s=>{const j=s.exists&&s.data().jour;debut=j>=1&&j<=31?Math.floor(j):25;S.vue=S.an=null});
   suit(db.doc('reglages/bulles'),'reg',s=>cats=s.exists?s.data().liste:null);
   navigator.storage?.persist?.().catch(()=>{});
