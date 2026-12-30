@@ -61,6 +61,7 @@ li>button{width:100%;text-align:left;padding:10px 0}
 <div id="gros" class="n">…</div>
 <div id="cap">Chargement de ton budget</div>
 <div class="deux"><div><small>Reste du mois</small><div class="n" id="rm">–</div></div><div><small>Compte estimé</small><div class="n" id="ce">–</div></div></div>
+<div id="mc" style="margin-top:10px" hidden></div>
 <div id="repere" aria-hidden="true"><span id="repj"></span></div>
 <div id="jours" role="slider" tabindex="0" aria-label="Choisir un jour du mois" aria-valuemin="1"></div>
 <div class="row ax"><span id="ax0"></span><span id="ax1"></span></div>
@@ -125,6 +126,7 @@ svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 <div class="row" style="margin-top:30px"><h2>Frais fixes</h2><button class="lien" data-a="fixe">Ajouter</button></div>
 <div class="soft">Coche quand c'est payé. Touche une ligne pour corriger le montant.</div>
 <ul id="fixes"></ul>
+<div id="ep" hidden><h2 style="margin-top:30px">Mis de côté</h2><div class="soft">Coche quand tu as viré cet argent sur un autre compte.</div><ul><li class="fx"><input type="checkbox" id="p-eco" aria-label="Économies virées sur un autre compte"><button data-a="eco"><span id="eptxt"></span><span class="n" id="epn"></span></button></li></ul></div>
 </div>
 </section>
 
@@ -141,6 +143,8 @@ svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 <div class="in">
 <h2>Jour du salaire</h2>
 <ul><li><button class="row" data-a="jour"><span id="jtxt"></span><span class="lien">Changer</span></button></li></ul>
+<h2 style="margin-top:30px">Objectif d'économie</h2>
+<ul><li><button class="row" data-a="eco"><span id="etxt"></span><span class="lien">Changer</span></button></li></ul>
 <div class="row" style="margin-top:30px"><h2>Tes bulles</h2><button class="go" data-a="cat">Ajouter</button></div>
 <div class="soft" style="margin-top:6px">Le bouton affiche ou cache une bulle. Touche son nom pour changer le titre ou le logo.</div>
 <ul id="lbulles"></ul>
@@ -300,6 +304,7 @@ function verifier(x){
     if(t==='depenses'){if(!n(v.montant)||!/^\d{4}-\d\d-\d\d$/.test(v.date))return null}
     else if(t==='mois'){if(!/^\d{4}-\d\d-\d\d$/.test(i)||!n(v.salaire)||!(v.report==null||n(v.report))||!Array.isArray(v.fixes)||!v.fixes.every(f=>o(f)&&n(f.montant)&&(f.reel==null||n(f.reel))))return null}
     else if(k==='reglages/jour'){if(!(v.jour>=1&&v.jour<=31))return null}
+    else if(k==='reglages/eco'){if(!o(v.mois)||!Object.entries(v.mois).every(([a,b])=>/^\d{4}-\d\d$/.test(a)&&n(b)&&b>=0))return null}
     else if(t==='reglages'){if(!Array.isArray(v.liste)||!v.liste.every(o))return null}
     else return null;
   }
@@ -315,7 +320,7 @@ function appliquer(x){
   S.sheet=null;montre();S.tab='jour';$('main').scrollTop=0;dessine();
   dire('Budget importé : '+Object.keys(x.docs).filter(k=>k.startsWith('depenses/')).length+' dépenses',Object.keys(av).length?()=>garder(av):null);
 }
-let db=null,dep=[],docs={},cats=null,pret={dep:false,mois:false,reg:false,jour:false},err='';
+let db=null,dep=[],docs={},cats=null,pret={dep:false,mois:false,reg:false,jour:false,eco:false},ecos={},err='';
 let S={tab:'jour',vue:null,ouvert:null,sheet:null,nb:5,bil:'mois',an:null,jour:null},memo={},tt;
 const toutes=()=>cats?[...cats,...CATS.filter(c=>!cats.some(x=>x.id===c.id))]:CATS;
 const lesCats=()=>toutes().filter(c=>!c.off),cat=id=>toutes().find(c=>c.id===id)||{id:'autre',nom:'Autre'};
@@ -327,6 +332,7 @@ function logos(titre,choisi){
 }
 const val=f=>f.reel??f.montant;
 
+const ecoDe=mm=>{const c=Object.keys(ecos).filter(x=>x<=mm).sort().pop();return c?ecos[c]:0};
 function mois(k){
   if(memo[k])return memo[k];
   const prem=Object.keys(docs).sort()[0],km=k.slice(0,7),m=docs[km];
@@ -336,8 +342,10 @@ function mois(k){
   const fin=plus(moisPlus(k,1),-1),l=dep.filter(d=>d.date>=k&&d.date<=fin);
   const tf=fixes.reduce((t,f)=>t+val(f),0),tp=fixes.reduce((t,f)=>t+(f.paye?val(f):0),0),td=l.reduce((t,d)=>t+d.montant,0);
   const own=l.filter(d=>!d.du),tb=own.reduce((t,d)=>t+d.montant,0),ents=ent.filter(d=>d.date>=k&&d.date<=fin),te=ents.reduce((t,d)=>t+d.montant,0),rendus=[...dep.filter(d=>d.du&&d.rendu&&d.rendu>=k&&d.rendu<=fin),...ents.map(d=>({montant:d.montant,rendu:d.date}))],tr=rendus.reduce((t,d)=>t+d.montant,0);
-  const dispo=r2(b.salaire+report-tf);
-  return memo[k]={k,fin,n:ecart(k,fin)+1,salaire:b.salaire,report,auto,fixes,ok:!!(m&&m.ok),brut:m?m.report??null:null,l,own,tb,ents,te,rendus,tf,td,dispo,reste:r2(dispo-td+tr),compte:r2(b.salaire+report-tp-td+tr)};
+  // Objectif d'économie : réservé comme un frais fixe, mais l'argent reste sur le compte tant qu'il n'est pas viré
+  const eco=ecoDe(km),res0=prec?prec.resF:0,vire=!!(m&&m.ecoVire),resF=vire?0:r2(res0+eco);
+  const dispo=r2(b.salaire+report-tf-eco);
+  return memo[k]={k,fin,n:ecart(k,fin)+1,salaire:b.salaire,report,auto,fixes,ok:!!(m&&m.ok),brut:m?m.report??null:null,l,own,tb,ents,te,rendus,tf,td,eco,res0,vire,resF,dispo,reste:r2(dispo-td+tr),compte:r2(b.salaire+report-tp-td+tr+res0-(vire?res0+eco:0))};
 }
 function parJour(m){
   const s={},cr={};m.l.forEach(d=>{const o=d.du?cr:s;o[d.date]=(o[d.date]||0)+(d.du?-d.montant:d.montant)});m.rendus.forEach(d=>cr[d.rendu]=(cr[d.rendu]||0)+d.montant);
@@ -370,9 +378,10 @@ function dessine(){
   for(const t of['jour','bilan','mois','regl'])$('t-'+t).hidden=S.tab!==t;
   document.querySelectorAll('#nav button').forEach(b=>b.dataset.t===S.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   $('bulles').innerHTML=lesCats().map(c=>`<button data-a="bulle" data-id="${esc(c.id)}"><span>${pict(c)}</span>${esc(c.nom)}</button>`).join('');
+  {const c=cycle(auj()),v=ecoDe(c.slice(0,7)),k2=moisPlus(c,1),v2=ecoDe(k2.slice(0,7));$('etxt').textContent=(v?fr(v)+' francs par mois':'Aucun objectif')+(v2!==v?', puis '+fr(v2)+' dès le '+jour(k2):'')}
   $('jtxt').textContent=debut===31?'Ton mois commence le dernier jour du mois':'Ton mois commence le '+debut;
   $('lbulles').innerHTML=toutes().map(c=>`<li class="bl${c.off?' off':''}"><button data-a="cat" data-id="${esc(c.id)}"><i>${pict(c)}</i>${esc(c.nom)}</button><input type="checkbox" role="switch" data-voir="${esc(c.id)}" ${c.off?'':'checked'} aria-label="Afficher ${esc(c.nom)}"></li>`).join('');
-  if(!(pret.dep&&pret.mois&&pret.jour)){if(err){$('gros').textContent='–';$('cap').textContent=err}return}
+  if(!(pret.dep&&pret.mois&&pret.jour&&pret.eco)){if(err){$('gros').textContent='–';$('cap').textContent=err}return}
   const a=auj(),m=mois(cycle(a)),pj=parJour(m),i=ecart(m.k,a),j=pj[i],reste=r2(j.c-j.d),der=m.n-i;
   // Aujourd'hui
   const vide=!Object.keys(docs).length&&!dep.length&&!ent.length,vieux=!vide&&m.ok&&ageSv()>14;
@@ -397,8 +406,10 @@ function dessine(){
   {const e=$('repj'),lg=$('jours').clientWidth||358,q=(10+(z0+1)/m.n*(lg-36))/lg*100;e.textContent=autre?'Le '+dt(js.k).getDate():"Aujourd'hui, le "+dt(a).getDate();if(q<50){e.style.left=Math.max(0,q-3)+'%';e.style.right=''}else{e.style.right=Math.max(0,97-q)+'%';e.style.left=''}}
   $('ax0').textContent=jour(m.k);$('ax1').textContent=jour(m.fin);
   const moy=m.tb/(i+1);let t='';
-  if(m.reste<0)t='Ton mois est dans le rouge de '+fr(-m.reste)+' francs.';
-  else if(moy>0){const q=Math.floor(m.reste/moy);t=q<der-1?'Si tu dépenses comme jusqu\'ici, tu seras à zéro le '+jour(plus(a,q+1))+'.':'Si tu dépenses comme jusqu\'ici, il te restera '+fr(m.reste-moy*(der-1))+' francs le '+jour(m.fin)+'.'}
+  const cote=r2(m.vire?0:m.res0+m.eco);$('mc').hidden=!cote;$('mc').textContent='Mis de côté : '+fr(cote)+' francs, en plus du reste du mois.';
+  if(m.reste<0&&m.eco&&-m.reste<=m.eco)t='Tu as déjà pris '+fr(-m.reste)+' francs sur ton objectif d\'économie.';
+  else if(m.reste<0)t='Ton mois est dans le rouge de '+fr(-m.reste)+' francs.';
+  else if(moy>0){const q=Math.floor(m.reste/moy);t=q<der-1?'Si tu dépenses comme jusqu\'ici, '+(m.eco?'tu entameras tes économies':'tu seras à zéro')+' le '+jour(plus(a,q+1))+'.':'Si tu dépenses comme jusqu\'ici, il te restera '+fr(m.reste-moy*(der-1))+' francs le '+jour(m.fin)+'.'}
   else t=der+' jours jusqu\'à la fin du mois, le '+jour(m.fin)+'.';
   const ec=av0[Math.min(z0,i)],quand=autre&&z0<i?'Ce jour-là, tu avais ':'Tu as ';
   $('rythme').textContent=(m.dispo+m.te>0&&Math.abs(ec)>=1&&z0<=i?quand+fr(Math.abs(ec))+' francs '+(ec<0?'de retard':'d\'avance')+' sur ton rythme. ':'')+(autre?'':t);
@@ -434,8 +445,9 @@ function dessine(){
   $('cats').innerHTML=lg.map(x=>`<li><button data-a="ouvre" data-id="${esc(x.id)}" aria-expanded="${S.ouvert===x.id}"><span class="row"><span>${esc(cat(x.id).nom)} <span class="soft">${x.l.length} fois, ${Math.round(x.t/tb*100)} %</span></span><span class="n">${fr(x.t)}</span></span>${finis.length?'<span class="soft">'+fr(moyen(x.l))+' par mois en moyenne</span>':''}<span class="barre" style="display:block"><b style="width:${x.t/lg[0].t*100}%"></b></span></button>${S.ouvert===x.id?'<ul class="sous">'+detail(x)+'</ul>':''}</li>`).join('');
   // Mois
   $('mper').textContent='Disponible du '+jour(m.k)+' au '+jour(m.fin);
+  $('ep').hidden=!(m.eco||m.res0);$('p-eco').checked=m.vire;$('epn').textContent=fr(m.res0+m.eco);$('eptxt').innerHTML=m.res0?'Au total<br><span class="soft">dont '+fr(m.eco)+' ce mois</span>':'Ce mois';
   $('mreste').textContent=fr(m.dispo+m.te);
-  $('mcalc').textContent='après '+fr(m.tf)+' de frais fixes, soit '+fr((m.dispo+m.te)/m.n)+' par jour sur '+m.n+' jours';
+  $('mcalc').textContent='après '+fr(m.tf)+' de frais fixes'+(m.eco?' et '+fr(m.eco)+' mis de côté':'')+', soit '+fr((m.dispo+m.te)/m.n)+' par jour sur '+m.n+' jours';
   $('msal').textContent=fr(m.salaire);$('mrep').textContent=fr(m.report);
   $('entrees').innerHTML=[...m.ents].sort((x,y)=>x.date.localeCompare(y.date)).map(d=>`<li><button class="row" data-a="edit" data-id="${esc(d.id)}"><span>${esc(d.note||'Argent reçu')}<br><span class="soft">${jour(d.date)}</span></span><span class="n">+${fr(d.montant)}</span></button></li>`).join('');
   $('fixes').innerHTML=m.fixes.map(f=>`<li class="fx"><input type="checkbox" id="p-${esc(f.id)}" data-paye="${esc(f.id)}" ${f.paye?'checked':''} aria-label="${esc(f.nom)} payé"><button data-a="fixe" data-id="${esc(f.id)}"><span>${esc(f.nom)}${f.rec===false?'<br><span class="soft">ce mois seulement</span>':f.reel!=null&&f.reel!==f.montant?'<br><span class="soft">prévu '+fr(f.montant)+'</span>':''}</span><span class="n">${fr(val(f))}</span></button></li>`).join('');
@@ -453,7 +465,7 @@ async function ecrire(f){
 const poser=({id,...d})=>ecrire(()=>db.doc('depenses/'+id).set(d)),oter=id=>ecrire(()=>db.doc('depenses/'+id).delete());
 function poserMois(ch){
   const m=mois(cycle(auj()));
-  return ecrire(()=>db.doc('mois/'+(docs[m.k.slice(0,7)]?._id||m.k)).set({salaire:m.salaire,report:m.brut,ok:m.ok,fixes:m.fixes.map(f=>({id:f.id,nom:f.nom,montant:f.montant,reel:f.reel??null,rec:f.rec!==false,paye:!!f.paye})),...ch}));
+  return ecrire(()=>db.doc('mois/'+(docs[m.k.slice(0,7)]?._id||m.k)).set({salaire:m.salaire,report:m.brut,ok:m.ok,fixes:m.fixes.map(f=>({id:f.id,nom:f.nom,montant:f.montant,reel:f.reel??null,rec:f.rec!==false,paye:!!f.paye})),ecoVire:m.vire,...ch}));
 }
 // Change le jour du salaire en gardant le mois en cours et le compte estimé
 async function changerJour(j){
@@ -462,17 +474,26 @@ async function changerJour(j){
   let k,doc=null;
   if(Object.keys(docs).length){
     debut=j;memo={};k=cycle(auj());const n=mois(k),tp=m.fixes.reduce((t,f)=>t+(f.paye?val(f):0),0),tr=n.rendus.reduce((t,d)=>t+d.montant,0);
-    doc={salaire:m.salaire,ok:m.ok,report:r2(m.compte-m.salaire+tp+n.td-tr),fixes:m.fixes.map(f=>({id:f.id,nom:f.nom,montant:f.montant,reel:f.reel??null,rec:f.rec!==false,paye:!!f.paye}))};
+    doc={salaire:m.salaire,ok:m.ok,ecoVire:m.vire,report:r2(m.compte-m.salaire+tp+n.td-tr-n.res0+(m.vire?n.res0+m.eco:0)),fixes:m.fixes.map(f=>({id:f.id,nom:f.nom,montant:f.montant,reel:f.reel??null,rec:f.rec!==false,paye:!!f.paye}))};
     debut=vieux;memo={};
   }
   return ecrire(async()=>{
     const id=doc&&(docs[k.slice(0,7)]?._id||k),av=doc&&docs[k.slice(0,7)];
     if(doc)await db.doc('mois/'+id).set(doc);
+    if(doc&&ecoDe(k.slice(0,7))!==m.eco)await db.doc('reglages/eco').set({mois:{...ecos,[k.slice(0,7)]:m.eco}});
     try{await db.doc('reglages/jour').set({jour:j})}
     catch(e){if(doc){if(av){const{_id,...x}=av;await db.doc('mois/'+id).set(x)}else await db.doc('mois/'+id).delete()}throw e}
     if(doc&&anc&&anc._id!==id)await db.doc('mois/'+anc._id).delete();
   });
 }
+// Effet de l'objectif sur le plafond, pendant la saisie
+function apercu(){
+  const m=mois(cycle(auj())),i=ecart(m.k,auj()),c=parJour(m)[i].c,e=num($('ecom').value);
+  if($('ecod').value==='1'){$('ecop').textContent='Rien ne change ce mois-ci. Ton plafond sera recalculé le '+jour(moisPlus(m.k,1))+'.';return}
+  const n=c-(e-m.eco)/(m.n-i);
+  $('ecop').textContent=n<0?'C\'est trop pour ce mois-ci : il te reste '+fr(Math.max(0,m.reste+m.eco))+' francs.':'Ton plafond d\'aujourd\'hui : '+fr(n)+' francs'+(e!==m.eco?', au lieu de '+fr(c):'')+'.';
+}
+const poserEco=(e,apres)=>{const c=cycle(auj()),mm=(apres?moisPlus(c,1):c).slice(0,7);return ecrire(()=>db.doc('reglages/eco').set({mois:{...Object.fromEntries(Object.entries(ecos).filter(([x])=>x<mm)),[mm]:e}}))};
 const poserCats=l=>ecrire(()=>db.doc('reglages/bulles').set({liste:l}));
 
 // Feuilles de saisie
@@ -487,13 +508,15 @@ function montre(){
 ${s.cat==='pour'?`<div style="margin-top:8px"><input id="qui" list="noms" placeholder="Pour qui ?" aria-label="Pour qui" autocomplete="off" value="${esc(s.qui)}"><datalist id="noms">${[...new Set(dep.map(d=>d.qui).filter(Boolean))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>`:''}
 <div class="opt"><input id="note" placeholder="${s.cat==='pour'?'Pour quoi ? (facultatif)':s.cat==='ent'?'D\'où ça vient ?':'Note (facultatif)'}" aria-label="Note" autocomplete="off" value="${esc(s.note)}"><input id="date" type="date" aria-label="Date" value="${esc(s.date||auj())}"></div>
 ${s.cat==='pour'?`<label class="row" style="justify-content:start;margin:0 0 12px"><input type="checkbox" id="du" ${s.du===false?'':'checked'} style="width:24px;height:24px;accent-color:var(--hot)">On doit me rembourser</label>`:''}<div id="pav">${['1','2','3','⌫','4','5','6','+','7','8','9'].map(k=>`<button data-k="${k}"${k==='⌫'?' aria-label="Effacer"':''}>${k}</button>`).join('')}<button class="go" data-a="ok">OK</button><button data-k=".">.</button><button data-k="0">0</button><button data-k="00">00</button></div>${s.id?'<button class="lien" data-a="suppr" style="margin-top:10px">Supprimer</button>':''}`;
-  const m=pret.mois&&pret.dep&&pret.jour?mois(cycle(auj())):null;
+  const m=pret.mois&&pret.dep&&pret.jour&&pret.eco?mois(cycle(auj())):null;
   if(s.type==='mois'){
     const c=cycle(auj()),ac=dt(m.fin).getFullYear(),vu=S.bil==='an'?null:S.vue||c,o={day:'numeric',month:'long'};
     h=tete('Choisir un mois')+`<div class="row an"><button data-a="anmoins" aria-label="Année précédente">‹</button><b class="n" style="font-size:20px">${s.y}</b><button data-a="anplus" aria-label="Année suivante" ${s.y>=ac?'disabled':''}>›</button></div><ul class="lm">`+
     moisAn(s.y).map(k=>{const f=k>c,q=f?null:mois(k);return`<li><button data-a="vamois" data-id="${k}" ${f?'disabled':''} ${k===vu?'aria-current="true"':''}><span>${jour(k,o)} au ${jour(plus(moisPlus(k,1),-1),o)}</span><span class="n">${f?'':q.own.length?fr(q.tb):'–'}</span></button></li>`}).join('')+'</ul>'}
   if(s.type==='jour')h=tete('Jour du salaire')+choixJour+'<p class="soft">Ton budget repart à zéro ce jour-là chaque mois. Tes dépenses et ton compte estimé ne changent pas, seul le plafond par jour est recalculé.</p>'+pied();
-  if(s.type==='revenus')h=tete('Ce qui rentre')+(Object.keys(docs).length?'':choixJour)+champ('sal','Salaire reçu',m.salaire||'')+champ('rep','Reste du mois dernier',m.report,'Ce que tu avais encore sur le compte avant le salaire.')+pied();
+  if(s.type==='eco'){const k2=moisPlus(m.k,1);h=tete('Objectif d\'économie')+champ('ecom','À mettre de côté chaque mois',m.eco||'','Cette somme est retirée avant de calculer ton plafond par jour. Mets 0 pour arrêter.')+
+    `<label for="ecod">À partir de</label><select id="ecod"><option value="0">ce mois-ci</option><option value="1">prochain salaire, le ${jour(k2)}</option></select><p id="ecop"></p>`+pied()}
+  if(s.type==='revenus')h=tete('Ce qui rentre')+(Object.keys(docs).length?'':choixJour)+champ('sal','Salaire reçu',m.salaire||'')+champ('rep','Reste du mois dernier',m.report,'Ce que tu avais encore sur le compte avant le salaire.'+(m.res0?' Sans compter les '+fr(m.res0)+' francs déjà mis de côté.':''))+pied();
   if(s.type==='fixe'){const f=m.fixes.find(x=>x.id===s.id),hist=s.id?Object.keys(docs).filter(k=>k<=m.k).sort().slice(-6).map(k=>(docs[k].fixes||[]).find(x=>x.id===s.id)?.reel).filter(x=>x!=null):[];
     h=tete(f?f.nom:'Nouveau frais')+`<label for="nom">Nom</label><input id="nom" autocomplete="off" value="${esc(f?.nom)}">`+champ('mon','Montant prévu',f?.montant??'')+champ('reel','Montant réel ce mois',f?.reel??'','À remplir seulement s\'il est différent. Ton plafond se recalcule.')+(hist.length>1?`<p>Moyenne réelle sur ${hist.length} mois : <b>${fr(hist.reduce((a,b)=>a+b,0)/hist.length)}</b></p>`:'')+`<label class="row" style="justify-content:start"><input type="checkbox" id="rec" ${f?.rec===false?'':'checked'} style="width:24px;height:24px;accent-color:var(--hot)">Revient tous les mois</label>`+pied(f)}
   if(s.type==='rest'){const nb=Object.keys(s.x.docs).filter(k=>k.startsWith('depenses/')).length;h=tete('Importer ces données ?')+`<p>Elle contient ${nb} dépenses${/^\d{4}-\d\d-\d\d$/.test(s.x.date)?' et date du '+jour(s.x.date):''}. Elle remplacera tout ce qui est dans l'app maintenant.</p><div class="row"><button class="go" data-a="ok">Remplacer</button></div>`}
@@ -502,6 +525,7 @@ ${s.cat==='pour'?`<label class="row" style="justify-content:start;margin:0 0 12p
   d.innerHTML='<div class="f">'+h+'</div>';
   if($('jr'))$('jr').value=debut;
   if(s.v)for(const[k,x]of Object.entries(s.v)){const e=$(k);if(e)e.type==='checkbox'?e.checked=x:e.value=x}
+  if(s.type==='eco')apercu();
   if(!d.open)d.showModal();if(s.type==='dep'){affMt();d.querySelector('[data-a=ok]').focus({preventScroll:true})}
 }
 function affMt(){const x=S.sheet.expr;$('mt').textContent=x?(x.includes('+')?x.replaceAll('+',' + ')+' = '+fr(somme(x)):x):'0.00'}
@@ -514,10 +538,10 @@ function touche(k){
 const ouvrir=s=>{S.sheet=s;montre()},fermer=()=>{S.sheet=null;montre()};
 $('dlg').addEventListener('close',()=>S.sheet=null);
 $('dlg').addEventListener('click',e=>{if(e.target===$('dlg'))fermer()});
-$('dlg').addEventListener('input',e=>{const s=S.sheet;if(s&&e.target.id){(s.v??={})[e.target.id]=e.target.type==='checkbox'?e.target.checked:e.target.value;if(s.type==='cat')$('logos').innerHTML=logos(e.target.value,s.ic)}});
+$('dlg').addEventListener('input',e=>{const s=S.sheet;if(s&&e.target.id){(s.v??={})[e.target.id]=e.target.type==='checkbox'?e.target.checked:e.target.value;if(s.type==='eco')apercu();if(s.type==='cat')$('logos').innerHTML=logos(e.target.value,s.ic)}});
 
 async function valider(){
-  const s=S.sheet,m=pret.mois&&pret.dep&&pret.jour?mois(cycle(auj())):null;
+  const s=S.sheet,m=pret.mois&&pret.dep&&pret.jour&&pret.eco?mois(cycle(auj())):null;
   if(s.occupe)return;s.occupe=true;let ok=false;
   try{
   if(s.type==='dep'){
@@ -526,6 +550,7 @@ async function valider(){
     if(s.cat==='pour'){o.qui=$('qui').value.trim();if(!o.qui){$('qui').placeholder='Écris le prénom';$('qui').focus();return}o.du=$('du').checked;o.rendu=o.du?s.rendu||null:null}
     if(s.cat==='ent')o.entree=true;
     ok=await poser(o);if(ok){fermer();dire((o.entree?o.note||'Argent reçu':o.qui?'Pour '+o.qui:cat(o.cat).nom)+' : '+fr(mt)+(s.id?' corrigé':' noté'),s.id?null:()=>oter(o.id))}return}
+  if(s.type==='eco'){const e=Math.max(0,num($('ecom').value));ok=await poserEco(e,$('ecod').value==='1');if(ok)dire(e?fr(e)+' francs mis de côté chaque mois':'Objectif arrêté')}
   if(s.type==='jour'){ok=await changerJour(+$('jr').value);if(ok)dire('Ton mois commence maintenant le '+(debut===31?'dernier jour du mois':debut))}
   if(s.type==='rest'){appliquer(s.x);return}
   if(s.type==='revenus'){const r=num($('rep').value);if($('jr')){const sal=num($('sal').value);if(!await changerJour(+$('jr').value))return;ok=await poserMois({salaire:sal,report:r,ok:true});if(ok)fermer();return}ok=await poserMois({salaire:num($('sal').value),report:s.v&&'rep'in s.v?r:m.brut,ok:true})}
@@ -554,13 +579,13 @@ document.addEventListener('click',e=>{
   if(a==='ok')return void valider();
   if(a==='suppr')return void supprimer();
   if(!a)return;
-  if(!(pret.dep&&pret.mois&&pret.jour&&pret.reg)){dire(err||'Encore un instant, ton budget se charge.');return}
+  if(!(pret.dep&&pret.mois&&pret.jour&&pret.eco&&pret.reg)){dire(err||'Encore un instant, ton budget se charge.');return}
   if(a==='entree')ouvrir({type:'dep',cat:'ent',expr:'',note:'',...(S.jour&&S.jour<auj()?{date:S.jour}:{})});
   if(a==='exporter')return void exporter();
   if(a==='restaurer')return void $('fichier').click();
   if(a==='edit'){const d=[...dep,...ent].find(x=>x.id===id);if(d)ouvrir({type:'dep',id,cat:d.cat,expr:String(d.montant),note:d.note||'',date:d.date,cree:d.cree,qui:d.qui||'',du:d.du,rendu:d.rendu||null})}
   if(a==='rendu'){const d=dep.find(x=>x.id===id);if(d)poser({...d,rendu:auj()}).then(ok=>ok&&dire(d.qui+' t\'a remboursé '+fr(d.montant),()=>poser(d)))}
-  if(a==='revenus'||a==='fixe'||a==='cat'||a==='jour')ouvrir({type:a,id});
+  if(a==='revenus'||a==='fixe'||a==='cat'||a==='jour'||a==='eco')ouvrir({type:a,id});
   if(a==='lesmois'){const c=cycle(auj());ouvrir({type:'mois',y:S.bil==='an'?S.an||dt(mois(c).fin).getFullYear():dt(mois(S.vue||c).fin).getFullYear()})}
   if(a==='anmoins'||a==='anplus'){S.sheet.y+=a==='anplus'?1:-1;montre()}
   if(a==='vamois'){S.bil='mois';S.vue=id;S.an=S.ouvert=null;fermer();$('main').scrollTop=0;dessine()}
@@ -573,6 +598,7 @@ document.addEventListener('click',e=>{
   if(a==='ouvre'){S.ouvert=S.ouvert===id?null:id;dessine()}
 });
 document.addEventListener('change',e=>{const w=e.target.dataset.voir;if(w)return void poserCats(toutes().map(({off,...c})=>(c.id===w?!e.target.checked:off)?{...c,off:true}:c)).then(ok=>ok||dessine());
+  if(e.target.id==='p-eco')return void poserMois({ecoVire:e.target.checked}).then(ok=>ok||dessine());
   const id=e.target.dataset.paye;if(!id)return;const v=e.target.checked;
   poserMois({fixes:mois(cycle(auj())).fixes.map(f=>f.id===id?{...f,paye:v}:f)}).then(ok=>ok||dessine())});
 document.addEventListener('keydown',e=>{if(S.sheet?.type!=='dep'||e.target.matches('input')||e.metaKey||e.ctrlKey)return;
@@ -581,7 +607,7 @@ document.addEventListener('keydown',e=>{if(S.sheet?.type!=='dep'||e.target.match
 const metJour=k=>{const a=auj();k=k===a?null:k;if(k!==S.jour){S.jour=k;dessine()}};
 const vaJour=n=>{const m=mois(cycle(auj())),k=plus(S.jour||auj(),n);if(k>=m.k&&k<=m.fin)metJour(k)};
 {const g=$('jours');let act=false;
-const vise=e=>{if(!(pret.dep&&pret.mois&&pret.jour))return;const q=g.getBoundingClientRect(),m=mois(cycle(auj())),b=Math.min(m.n-1,Math.max(0,Math.round((e.clientX-q.left-10)/(q.width-36)*m.n)-1));metJour(plus(m.k,b))};
+const vise=e=>{if(!(pret.dep&&pret.mois&&pret.jour&&pret.eco))return;const q=g.getBoundingClientRect(),m=mois(cycle(auj())),b=Math.min(m.n-1,Math.max(0,Math.round((e.clientX-q.left-10)/(q.width-36)*m.n)-1));metJour(plus(m.k,b))};
 g.addEventListener('pointerdown',e=>{act=true;try{g.setPointerCapture(e.pointerId)}catch{}vise(e)});
 g.addEventListener('pointermove',e=>act&&vise(e));
 for(const t of['pointerup','pointercancel'])g.addEventListener(t,()=>act=false);
@@ -600,6 +626,7 @@ function demarre(){
   const suit=(ref,nom,f)=>ref.onSnapshot(s=>{f(s);pret[nom]=true;dessine()});
   suit(db.collection('depenses'),'dep',s=>classer(s.docs.map(x=>({...x.data(),id:x.id}))));
   suit(db.collection('mois'),'mois',s=>docs=Object.fromEntries(s.docs.map(x=>[x.id.slice(0,7),{...x.data(),_id:x.id}])));
+  suit(db.doc('reglages/eco'),'eco',s=>ecos=s.exists&&s.data().mois||{});
   suit(db.doc('reglages/jour'),'jour',s=>{const j=s.exists&&s.data().jour;debut=j>=1&&j<=31?Math.floor(j):25;S.vue=S.an=null});
   suit(db.doc('reglages/bulles'),'reg',s=>cats=s.exists?s.data().liste:null);
   navigator.storage?.persist?.().catch(()=>{});
