@@ -462,7 +462,7 @@ function dessine(){
   $('mcalc').textContent='après '+fr(m.tf)+' de frais fixes'+(m.eco?(m.rsv>m.rsv0?', ':' et ')+fr(m.eco)+' mis de côté':'')+(m.rsv>m.rsv0?' et '+fr(m.rsv-m.rsv0)+' de réserve':'')+', soit '+fr(mt/m.n)+' par jour sur '+m.n+' jours';
   $('msal').textContent=fr(m.salaire);$('mrep').textContent=fr(m.report);
   $('entrees').innerHTML=rentre.sort((x,y)=>x.date.localeCompare(y.date)).map(d=>`<li><button class="row" data-a="edit" data-id="${esc(d.id)}"><span>${esc(d.note||'Argent reçu')}<br><span class="soft">${jour(d.date)}</span></span><span class="n">+${fr(d.montant)}</span></button></li>`).join('');
-  $('fixes').innerHTML=m.fixes.map(f=>`<li class="fx"><input type="checkbox" id="p-${esc(f.id)}" data-paye="${esc(f.id)}" ${f.paye?'checked':''} aria-label="${esc(f.nom)} payé"><button data-a="fixe" data-id="${esc(f.id)}"><span>${esc(f.nom)}${f.rec===false?'<br><span class="soft">ce mois seulement</span>':f.reel!=null&&f.reel!==f.montant?'<br><span class="soft">prévu '+fr(f.montant)+'</span>':''}</span><span class="n">${fr(val(f))}</span></button></li>`).join('');
+  $('fixes').innerHTML=m.fixes.map(f=>`<li class="fx"><input type="checkbox" id="p-${esc(f.id)}" data-paye="${esc(f.id)}" ${f.paye?'checked':''} aria-label="${esc(f.nom)} payé"><button data-a="fixe" data-id="${esc(f.id)}"><span>${esc(f.nom)}${f.rec===false?'<br><span class="soft">ce mois seulement</span>':f.reel!=null&&f.reel!==f.montant?'<br><span class="soft">prévu '+fr(f.montant)+'</span>':''}</span><span class="n">${fr(val(f))}</span></button></li>`).join('')+(m.fixes.length?`<li class="row" style="padding:12px 0"><strong>Total</strong><strong class="n">${fr(m.tf)}</strong></li>`:'');
 }
 
 function dire(txt,annule){
