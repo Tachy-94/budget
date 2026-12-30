@@ -456,10 +456,12 @@ function dessine(){
   // Mois
   $('mper').textContent='Disponible du '+jour(m.k)+' au '+jour(m.fin);
   $('ep').hidden=!(m.eco||m.res0);$('p-eco').checked=m.vire;$('epn').textContent=fr(m.res0+m.eco);$('eptxt').innerHTML=m.res0?(esc(econom)||'Au total')+'<br><span class="soft">dont '+fr(m.eco)+' ce mois</span>':esc(econom)||'Ce mois';
-  $('mreste').textContent=fr(m.dispo+m.te);
-  $('mcalc').textContent='après '+fr(m.tf)+' de frais fixes'+(m.eco?(m.rsv>m.rsv0?', ':' et ')+fr(m.eco)+' mis de côté':'')+(m.rsv>m.rsv0?' et '+fr(m.rsv-m.rsv0)+' de réserve':'')+', soit '+fr((m.dispo+m.te)/m.n)+' par jour sur '+m.n+' jours';
+  // Noté depuis « Mon mois » : ça fait partie de ce qui rentre. Noté depuis la première page : seulement un mouvement.
+  const rentre=m.ents.filter(d=>d.rentre),mt=r2(m.dispo+rentre.reduce((t,d)=>t+d.montant,0));
+  $('mreste').textContent=fr(mt);
+  $('mcalc').textContent='après '+fr(m.tf)+' de frais fixes'+(m.eco?(m.rsv>m.rsv0?', ':' et ')+fr(m.eco)+' mis de côté':'')+(m.rsv>m.rsv0?' et '+fr(m.rsv-m.rsv0)+' de réserve':'')+', soit '+fr(mt/m.n)+' par jour sur '+m.n+' jours';
   $('msal').textContent=fr(m.salaire);$('mrep').textContent=fr(m.report);
-  $('entrees').innerHTML=[...m.ents].sort((x,y)=>x.date.localeCompare(y.date)).map(d=>`<li><button class="row" data-a="edit" data-id="${esc(d.id)}"><span>${esc(d.note||'Argent reçu')}<br><span class="soft">${jour(d.date)}</span></span><span class="n">+${fr(d.montant)}</span></button></li>`).join('');
+  $('entrees').innerHTML=rentre.sort((x,y)=>x.date.localeCompare(y.date)).map(d=>`<li><button class="row" data-a="edit" data-id="${esc(d.id)}"><span>${esc(d.note||'Argent reçu')}<br><span class="soft">${jour(d.date)}</span></span><span class="n">+${fr(d.montant)}</span></button></li>`).join('');
   $('fixes').innerHTML=m.fixes.map(f=>`<li class="fx"><input type="checkbox" id="p-${esc(f.id)}" data-paye="${esc(f.id)}" ${f.paye?'checked':''} aria-label="${esc(f.nom)} payé"><button data-a="fixe" data-id="${esc(f.id)}"><span>${esc(f.nom)}${f.rec===false?'<br><span class="soft">ce mois seulement</span>':f.reel!=null&&f.reel!==f.montant?'<br><span class="soft">prévu '+fr(f.montant)+'</span>':''}</span><span class="n">${fr(val(f))}</span></button></li>`).join('');
 }
 
@@ -566,7 +568,7 @@ async function valider(){
     const mt=somme(s.expr);if(mt<=0){$('mt').textContent='Tape le prix';return}
     const o={id:s.id||uid(),montant:mt,cat:s.cat,note:$('note').value.trim(),date:(s.v?.date||s.date||auj()),cree:s.cree||Date.now()};
     if(s.cat==='pour'){o.qui=$('qui').value.trim();if(!o.qui){$('qui').placeholder='Écris le prénom';$('qui').focus();return}o.du=$('du').checked;o.rendu=o.du?s.rendu||null:null}
-    if(s.cat==='ent')o.entree=true;
+    if(s.cat==='ent'){o.entree=true;if(s.rentre)o.rentre=true}
     ok=await poser(o);if(ok){fermer();dire((o.entree?o.note||'Argent reçu':o.qui?'Pour '+o.qui:cat(o.cat).nom)+' : '+fr(mt)+(s.id?' corrigé':' noté'),s.id?null:()=>oter(o.id))}return}
   if(s.type==='rsv'){const v=Math.max(0,num($('rsvm').value)),nom=$('rsvn').value.trim(),l=lesRsv();
     if(!v){dire('Écris un montant.');return}
@@ -602,10 +604,10 @@ document.addEventListener('click',e=>{
   if(a==='suppr')return void supprimer();
   if(!a)return;
   if(!(pret.dep&&pret.mois&&pret.jour&&pret.eco&&pret.reg)){dire(err||'Encore un instant, ton budget se charge.');return}
-  if(a==='entree')ouvrir({type:'dep',cat:'ent',expr:'',note:'',...(S.jour&&S.jour<auj()?{date:S.jour}:{})});
+  if(a==='entree')ouvrir({type:'dep',cat:'ent',rentre:S.tab==='mois',expr:'',note:'',...(S.jour&&S.jour<auj()?{date:S.jour}:{})});
   if(a==='exporter')return void exporter();
   if(a==='restaurer')return void $('fichier').click();
-  if(a==='edit'){const d=[...dep,...ent].find(x=>x.id===id);if(d)ouvrir({type:'dep',id,cat:d.cat,expr:String(d.montant),note:d.note||'',date:d.date,cree:d.cree,qui:d.qui||'',du:d.du,rendu:d.rendu||null})}
+  if(a==='edit'){const d=[...dep,...ent].find(x=>x.id===id);if(d)ouvrir({type:'dep',id,cat:d.cat,expr:String(d.montant),note:d.note||'',date:d.date,cree:d.cree,qui:d.qui||'',du:d.du,rendu:d.rendu||null,rentre:!!d.rentre})}
   if(a==='rendu'){const d=dep.find(x=>x.id===id);if(d)poser({...d,rendu:auj()}).then(ok=>ok&&dire(d.qui+' t\'a remboursé '+fr(d.montant),()=>poser(d)))}
   if(a==='revenus'||a==='fixe'||a==='cat'||a==='jour'||a==='eco'||a==='rsv')ouvrir({type:a,id});
   if(a==='lesmois'){const c=cycle(auj());ouvrir({type:'mois',y:S.bil==='an'?S.an||dt(mois(c).fin).getFullYear():dt(mois(S.vue||c).fin).getFullYear()})}
