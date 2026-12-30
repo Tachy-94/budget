@@ -359,7 +359,7 @@ function parJour(m){
   const s={},cr={};m.l.forEach(d=>{const o=d.du?cr:s;o[d.date]=(o[d.date]||0)+(d.du?-d.montant:d.montant)});m.rendus.forEach(d=>cr[d.rendu]=(cr[d.rendu]||0)+d.montant);
   let r=m.dispo;return Array.from({length:m.n},(_,i)=>{const k=plus(m.k,i),d=s[k]||0;r+=cr[k]||0;const c=r/(m.n-i);r-=d;return{k,d,c,e:cr[k]||0}});
 }
-const ligne=(d,date=true)=>`<li><button class="row" data-a="edit" data-id="${esc(d.id)}"><span>${esc(d.entree?d.note||'Argent reçu':d.qui?'Pour '+d.qui:cat(d.cat).nom)}${d.note&&!d.entree?' <span class="soft">'+esc(d.note)+'</span>':''}${date?'<br><span class="soft">'+(d.entree?'Reçu, ':'')+(d.du?(d.rendu?'Remboursé, ':'À rembourser, '):'')+(d.date===auj()?"Aujourd'hui":d.date===plus(auj(),-1)?'Hier':jour(d.date,{weekday:'long',day:'numeric',month:'long'}))+'</span>':''}</span><span class="n">${d.entree?'+':''}${fr(d.montant)}</span></button></li>`;
+const ligne=(d,date=true,moins=false)=>`<li><button class="row" data-a="edit" data-id="${esc(d.id)}"><span>${esc(d.entree?d.note||'Argent reçu':d.qui?'Pour '+d.qui:cat(d.cat).nom)}${d.note&&!d.entree?' <span class="soft">'+esc(d.note)+'</span>':''}${date?'<br><span class="soft">'+(d.entree?'Reçu, ':'')+(d.du?(d.rendu?'Remboursé, ':'À rembourser, '):'')+(d.date===auj()?"Aujourd'hui":d.date===plus(auj(),-1)?'Hier':jour(d.date,{weekday:'long',day:'numeric',month:'long'}))+'</span>':''}</span><span class="n">${d.entree?'+':moins?'−':''}${fr(d.montant)}</span></button></li>`;
 
 let derv=null;
 function vague(d){
@@ -429,7 +429,7 @@ function dessine(){
   const tri=[...dep,...ent].sort((x,y)=>y.date.localeCompare(x.date)||(y.cree||0)-(x.cree||0));
   $('corps').classList.toggle('jsel',autre);
   const duj=tri.filter(d=>d.date===js.k);$('derntitre').textContent=autre?'Mouvements du '+jour(js.k):'Derniers mouvements';
-  $('dern').innerHTML=autre?duj.map(d=>ligne(d,!!(d.du||d.entree))).join('')||'<li style="border:0;padding:10px 0" class="soft">'+(z0>i?'Ce jour n\'est pas encore arrivé.':'Rien dépensé ce jour-là.')+'</li>':tri.slice(0,S.nb).map(d=>ligne(d)).join('')||'<li style="border:0;padding:10px 0" class="soft">Rien de noté. Touche une bulle pour ta première dépense.</li>'+(vide?'<li style="border:0"><button class="lien" data-a="restaurer">Importer mes données</button></li>':'');
+  $('dern').innerHTML=autre?duj.map(d=>ligne(d,!!(d.du||d.entree),true)).join('')||'<li style="border:0;padding:10px 0" class="soft">'+(z0>i?'Ce jour n\'est pas encore arrivé.':'Rien dépensé ce jour-là.')+'</li>':tri.slice(0,S.nb).map(d=>ligne(d,true,true)).join('')||'<li style="border:0;padding:10px 0" class="soft">Rien de noté. Touche une bulle pour ta première dépense.</li>'+(vide?'<li style="border:0"><button class="lien" data-a="restaurer">Importer mes données</button></li>':'');
   const tout=S.nb>=tri.length;$('plus').hidden=autre||tri.length<=5;$('plus').setAttribute('aria-expanded',S.nb>5);
   $('plus').textContent=tout?'− Voir moins':'+ Voir '+(tri.length-S.nb>1?'les '+(tri.length-S.nb)+' autres':'un autre');
   // Bilan
