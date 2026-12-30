@@ -1,0 +1,10 @@
+// Garde l'app dans le téléphone pour l'ouvrir sans internet.
+const C='mon-budget-1',F=['./','index.html','icon.png'];
+self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(F)))});
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('mon-budget-')&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
+self.addEventListener('fetch',e=>{
+  if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;
+  const frais=fetch(e.request).then(async r=>{if(r.ok)(await caches.open(C)).put(e.request,r.clone());return r});
+  e.waitUntil(frais.catch(()=>{}));
+  e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(r=>r||frais));
+});
